@@ -4,7 +4,12 @@
 // A track is held and put on a line or into the pocket. The sound is made by mixer.js, the beats are found by beats.js.
 
 const THREE = AFRAME.THREE;
-const CLOUD = { near: 2.5, far: 9, low: 0.5, high: 2.6, size: 0.28 };   // metres
+// Where the tracks lie, in metres: energy from far to near, tempo from low to high, size of a cover; bench = scale of the bench.
+// In AR everything is closer, because it stands in the user's own room.
+const SPACES = {
+  room: { near: 2.5, far: 9, low: 0.5, high: 2.6, size: 0.28, bench: 1 },
+  ar: { near: 1.4, far: 3.2, low: 0.5, high: 2.2, size: 0.17, bench: 0.7 },
+};
 const TEMPO = { slow: 90, fast: 185 };                                // BPM at the bottom and at the top
 const ARC = (330 / 180) * Math.PI;                                    // the tracks lie on this angle around the user
 const LINES = [{ name: 'A', height: 1.13 }, { name: 'B', height: 0.97 }];
@@ -13,7 +18,7 @@ const POCKET = { places: 4, height: 0.86, distance: 1.25, left: -0.76, step: 0.1
 const FADER = { height: 0.85, distance: 1.3, reach: 0.22 };           // reach: angle to either side
 const EYE = 1.6;
 const COME = { angle: 0.9, distance: 0.5 };  // in VR the bench comes along when the user looks or goes further away than this
-const HOLD = 1.4;      // a held track floats this far from the hand
+const HOLD = { screen: 1.4, hand: 0.6 };  // a held track floats this far from the eye (screen) or the hand (VR and AR)
 const MOVED = 0.05;    // a press becomes a move after this angle (radians)
 const NEAR = 0.06;     // tempo at most 6 % away: shown fully; up to MATCH (mixer.js): a little faded
 const LETTER = 0.019;
@@ -49,7 +54,7 @@ AFRAME.registerComponent('live', {
   },
 
   start(data) {
-    this.startInVR();
+    this.startInside();
     this.genres = data.genres;
     this.room = null;          // the genre whose room is shown; null = the hall with all tracks
     this.pocket = new Array(POCKET.places).fill(null);
@@ -67,59 +72,104 @@ AFRAME.registerComponent('live', {
     this.spot = new THREE.Vector3();
     this.drawn = 0;
     this.tracks = data.tracks;
+    this.space = SPACES.room;
     this.buildCloud();
     this.buildBench();
     Mixer.onChange = () => this.refresh();
-    this.el.sceneEl.addEventListener('enter-vr', () => { this.coming = true; });
+    ['enter-vr', 'exit-vr'].forEach((name) => this.el.sceneEl.addEventListener(name, () => this.changeSpace()));  // also for AR
     const room = document.querySelector('#room');
     room.addEventListener('enter', (event) => this.enter(event.detail.target));
     const show = () => this.enter(null);
     if (room.hasLoaded) show(); else room.addEventListener('loaded', show, { once: true });
   },
 
-  // Started as an app (not as a page in the browser): go into VR at once. Only an app has this function.
-  startInVR() {
-    if (window.getDigitalGoodsService === undefined || !AFRAME.utils.device.checkHeadsetConnected()) return;
+  // Started as an app (not as a page in the browser; only an app has this function): go into AR at once, or else into VR
+  async startInside() {
+    if (window.getDigitalGoodsService === undefined || !navigator.xr) return;
     const scene = this.el.sceneEl;
-    if (scene.renderStarted) scene.enterVR();
-    else scene.addEventListener('renderstart', () => scene.enterVR(), { once: true });
+    if (!scene.renderStarted) await new Promise((go) => scene.addEventListener('renderstart', go, { once: true }));
+    try {
+      await scene.enterAR();
+    } catch (error) {
+      scene.enterVR();
+    }
+  },
+
+  // Is the user inside (VR or AR), or in front of a screen? A-Frame also calls the full screen "vr-mode".
+  inside() {
+    const scene = this.el.sceneEl;
+    return scene.is('ar-mode') || (scene.is('vr-mode') && AFRAME.utils.device.checkHeadsetConnected());
+  },
+
+  // After going into VR or AR, and after coming back
+  changeSpace() {
+    const space = this.el.sceneEl.is('ar-mode') ? SPACES.ar : SPACES.room;
+    this.coming = true;
+    if (space === this.space) return;
+    this.space = space;
+    this.bench.object3D.scale.setScalar(space.bench);
+    this.stay.object3D.scale.setScalar(space.bench);
+    this.arrange();
+    this.showRoom();
+    this.refresh();
   },
 
   color(genre) {
     return `hsl(${Math.round((this.genres.indexOf(genre) / this.genres.length) * 360)}, 70%, 60%)`;
   },
   heightOf(bpm) {
-    return CLOUD.low + ((bpm - TEMPO.slow) / (TEMPO.fast - TEMPO.slow)) * (CLOUD.high - CLOUD.low);
+    return this.space.low + ((bpm - TEMPO.slow) / (TEMPO.fast - TEMPO.slow)) * (this.space.high - this.space.low);
   },
   distanceOf(energy) {
-    return CLOUD.far - energy * (CLOUD.far - CLOUD.near);
+    return this.space.far - energy * (this.space.far - this.space.near);
   },
 
   // ---- what is built once ----
 
   buildCloud() {
     this.tracks.forEach((track) => {
-      track.position = at((track.brightness - 0.5) * ARC, this.distanceOf(track.energy), this.heightOf(track.bpm));
-      track.card = this.addCard(this.el, CLOUD.size, track, track.position);
+      track.card = this.addCard(this.el, this.space.size, track, { x: 0, y: 0, z: 0 });
       this.makeGrabbable(track.card, track, null);
     });
+    this.hoverLabel = this.addLabel(this.el, '', { x: 0, y: 0, z: 0 }, '#ffffff', LETTER, 24);
+    this.hoverLabel.setAttribute('visible', false);
+    this.arrange();
+  },
+
+  // Put the tracks and the scales where they belong in this space
+  arrange() {
+    const { far, high, size } = this.space;
+    this.tracks.forEach((track) => {
+      track.position = at((track.brightness - 0.5) * ARC, this.distanceOf(track.energy), this.heightOf(track.bpm));
+      track.card.setAttribute('width', size);
+      track.card.setAttribute('height', size);
+      track.card.object3D.position.set(track.position.x, track.position.y, track.position.z);
+    });
+    if (this.scales) this.scales.remove();
+    this.scales = document.createElement('a-entity');
+    this.el.appendChild(this.scales);
+    const distance = far + 0.4;
     for (let bpm = 100; bpm <= TEMPO.fast; bpm += 20) {
-      const distance = CLOUD.far + 0.4;
       this.addRing(distance, this.heightOf(bpm), '#aab0d8', 0.35);
       for (let quarter = 0; quarter < 4; quarter++) {
-        this.addLabel(this.el, `${bpm} BPM`, at((quarter / 4 + 1 / 24) * 2 * Math.PI, distance, this.heightOf(bpm)), '#8f96c0', LETTER * distance * 0.7, 8);
+        this.addLabel(this.scales, `${bpm} BPM`, at((quarter / 4 + 1 / 24) * 2 * Math.PI, distance, this.heightOf(bpm)), '#8f96c0', LETTER * distance * 0.7, 8);
       }
     }
     [0, 0.25, 0.5, 0.75, 1].forEach((energy) => {
       const color = `hsl(${Math.round(220 + energy * 170) % 360}, 80%, 60%)`;
       this.addRing(this.distanceOf(energy), 0.02, color, 0.8);
       for (let sixth = 0; sixth < 6; sixth++) {
-        const label = this.addLabel(this.el, `energy ${energy * 100} %`, at((sixth / 6 + 1 / 24) * 2 * Math.PI, this.distanceOf(energy), 0.04), color, 0.07, 12);
+        const label = this.addLabel(this.scales, `energy ${energy * 100} %`, at((sixth / 6 + 1 / 24) * 2 * Math.PI, this.distanceOf(energy), 0.04), color, size / 4, 12);
         label.addEventListener('object3dset', () => label.object3D.traverse((part) => { part.renderOrder = -1; }));
       }
     });
-    this.hoverLabel = this.addLabel(this.el, '', { x: 0, y: 0, z: 0 }, '#ffffff', LETTER, 24);
-    this.hoverLabel.setAttribute('visible', false);
+    // In AR there are no walls, which carry this scale otherwise (room.js)
+    if (this.space === SPACES.ar) {
+      for (let side = -5; side <= 5; side++) {
+        const word = { '-5': 'dark sound', 0: 'medium sound', 5: 'bright sound' }[side] || 'sound';
+        this.addLabel(this.scales, `${word} | ${Math.round((side / 11 + 0.5) * 100)} %`, at((side / 12) * 2 * Math.PI, distance, high + 0.15), '#ffffff', LETTER * distance, 20);
+      }
+    }
   },
 
   buildBench() {
@@ -279,7 +329,7 @@ AFRAME.registerComponent('live', {
       const point = at((step / 96) * 2 * Math.PI, distance, height);
       points.push(new THREE.Vector3(point.x, point.y, point.z));
     }
-    this.el.object3D.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color, transparent: true, opacity })));
+    this.scales.object3D.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color, transparent: true, opacity })));
   },
 
   // Text. In the cloud it faces the viewer; on the bench it gets a fixed `rotation`.
@@ -332,8 +382,13 @@ AFRAME.registerComponent('live', {
   enter(genre) {
     this.room = genre;
     document.querySelector('#user').components.walk.backToMiddle();
-    document.querySelector('#room').components.room.show(genre, this.genres, (name) => this.color(name));
+    this.showRoom();
     this.refresh();
+  },
+
+  // Walls and doors. In AR there are none (index.html hides them); the rooms are changed with the names on the bench.
+  showRoom() {
+    document.querySelector('#room').components.room.show(this.room, this.genres, (name) => this.color(name), this.space !== SPACES.ar);
   },
 
   // `home` says where the card is: null = in the cloud, { line: 0 or 1 }, or { pocket: place }
@@ -354,7 +409,7 @@ AFRAME.registerComponent('live', {
       const distance = this.el.sceneEl.camera.getWorldPosition(new THREE.Vector3()).distanceTo(track.position);
       this.hoverLabel.setAttribute('value', `${track.title}\n${track.bpm} BPM, brightness ${Math.round(track.brightness * 100)} %`);
       this.hoverLabel.setAttribute('width', LETTER * distance * 24);
-      this.hoverLabel.setAttribute('position', { x: track.position.x, y: track.position.y + 0.26, z: track.position.z });
+      this.hoverLabel.setAttribute('position', { x: track.position.x, y: track.position.y + this.space.size * 0.93, z: track.position.z });
     }
     this.showInfo();
   },
@@ -510,7 +565,8 @@ AFRAME.registerComponent('live', {
       const ray = held.pointer.components.raycaster.raycaster.ray;
       if (ray.direction.angleTo(held.direction) > MOVED) held.moved = true;
       if (held.moved) {
-        held.distance += (HOLD - held.distance) * 0.2;
+        const wanted = this.inside() ? HOLD.hand * this.space.bench : HOLD.screen;
+        held.distance += (wanted - held.distance) * 0.2;
         const point = ray.origin.clone().addScaledVector(ray.direction, held.distance);
         held.card.parentNode.object3D.worldToLocal(point);
         held.card.object3D.position.copy(point);
@@ -549,7 +605,7 @@ AFRAME.registerComponent('live', {
     }
   },
 
-  // The bench comes along with the user. On a screen it is always in front. In VR it holds still, so that the user can look
+  // The bench comes along with the user. On a screen it is always in front. In VR and AR it holds still, so that the user can look
   // and lean around it, and comes only when the user looks or goes away from it; then also to the height of the eyes.
   follow(camera) {
     const place = this.stay.object3D;
@@ -557,14 +613,14 @@ AFRAME.registerComponent('live', {
     camera.getWorldDirection(this.view);
     const wanted = Math.atan2(-this.view.x, -this.view.z);
     const turn = Math.atan2(Math.sin(wanted - place.rotation.y), Math.cos(wanted - place.rotation.y));
-    if (!this.el.sceneEl.is('vr-mode')) {
+    if (!this.inside()) {
       place.position.set(this.spot.x, 0, this.spot.z);
       if (!busy) place.rotation.y += turn * 0.1;
       return;
     }
-    const goal = new THREE.Vector3(this.spot.x, this.spot.y - EYE, this.spot.z);
+    const goal = new THREE.Vector3(this.spot.x, this.spot.y - EYE * this.space.bench, this.spot.z);
     const away = place.position.distanceTo(goal);
-    if (Math.abs(turn) > COME.angle || away > COME.distance) this.coming = true;
+    if (Math.abs(turn) > COME.angle || away > COME.distance * this.space.bench) this.coming = true;
     if (!this.coming || busy) return;
     place.position.lerp(goal, 0.1);
     place.rotation.y += turn * 0.1;

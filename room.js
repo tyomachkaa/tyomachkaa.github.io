@@ -55,10 +55,8 @@ AFRAME.registerComponent('room', {
       }, wall);
     }
 
-    // A round lamp under the ceiling, and the light
+    // A round lamp under the ceiling (the light itself is in index.html, because it is also needed in AR)
     this.add('a-torus', { radius: 3, 'radius-tubular': 0.05, rotation: '90 0 0', position: { x: 0, y: ROOM.height - 0.4, z: 0 }, material: { color: PAINT.lamp, shader: 'flat' } });
-    this.add('a-entity', { light: { type: 'hemisphere', color: '#fff3e0', groundColor: '#8a86a0', intensity: 3 } });
-    this.add('a-entity', { light: { type: 'directional', color: '#ffffff', intensity: 1.2 }, position: { x: 1, y: 4, z: 2 } });
   },
 
   // A door with a sign above it. show() gives it its name and colour.
@@ -80,14 +78,14 @@ AFRAME.registerComponent('room', {
     door.sign.setAttribute('value', name);
   },
 
-  // Show the hall (genre = null) or the room of a genre
-  show(genre, genres, colorOf) {
+  // Show the hall (genre = null) or the room of a genre. `doors` = false: there are none to go through.
+  show(genre, genres, colorOf, doors) {
     this.hallDoors.forEach((door, index) => {
       const name = genres[index];
-      const open = genre === null && name !== undefined;
+      const open = doors && genre === null && name !== undefined;
       this.setDoor(door, open, name, name || '', name ? colorOf(name) : PAINT.wood);
     });
-    this.setDoor(this.backDoor, genre !== null, null, 'Back to the hall', PAINT.wood);
+    this.setDoor(this.backDoor, doors && genre !== null, null, 'Back to the hall', PAINT.wood);
     const paint = new THREE.Color(PAINT.wall);
     if (genre) paint.lerp(new THREE.Color(colorOf(genre)), 0.12);
     this.walls.forEach((wall) => wall.setAttribute('material', { color: `#${paint.getHexString()}`, roughness: 1 }));

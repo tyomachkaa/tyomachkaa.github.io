@@ -21,7 +21,7 @@
   <body>
     <div id="help">
       Left to right = dark to bright sound, height = tempo, near the middle = high energy, frame = genre.<br>
-      Desktop: drag the background to look around, walk with W A S D or the arrow keys. VR: turn your head, walk with the thumbstick.<br>
+      Desktop: drag the background to look around, walk with W A S D or the arrow keys. VR and AR: turn your head, walk, or use the thumbstick.<br>
       Hold a track and put it on line A or B, or into the pocket. Drop = play from the next drop at once.
       Pull the picture of a line to scroll it (or use the mouse wheel on it), press its lower strip to go to another place. The white knob mixes A and B.
       Space bar, A or X on a controller, or the button "Hide panel": hide or show the panel, to reach the tracks behind it.
@@ -29,9 +29,11 @@
       <div id="credit"></div>
     </div>
 
-    <a-scene background="color: #0b0d17" cursor="rayOrigin: mouse" raycaster="objects: .clickable; far: 30">
+    <a-scene background="color: #0b0d17" xr-mode-ui="XRMode: xr" cursor="rayOrigin: mouse" raycaster="objects: .clickable; far: 30">
       <a-entity live></a-entity>           <!-- tracks, track lines, pocket: live.js -->
-      <a-entity id="room" room></a-entity> <!-- walls and doors: room.js -->
+      <a-entity id="room" room hide-on-enter-ar></a-entity> <!-- walls and doors: room.js; not in AR -->
+      <a-entity light="type: hemisphere; color: #fff3e0; groundColor: #8a86a0; intensity: 3"></a-entity>
+      <a-entity light="type: directional; color: #ffffff; intensity: 1.2" position="1 4 2"></a-entity>
       <a-entity id="bench"></a-entity>     <!-- what comes along with the user; live.js fills it -->
 
       <!-- The user; walk.js moves this entity with everything in it -->
