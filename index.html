@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Live mixing in VR</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="manifest" href="app.webmanifest">
+    <link rel="icon" href="icon-192.png">
+    <script src="https://cdn.jsdelivr.net/npm/aframe@1.8.0/dist/aframe-v1.8.0.min.js"></script>
+    <script src="beats.js"></script>
+    <script src="mixer.js"></script>
+    <script src="walk.js"></script>
+    <script src="live.js"></script>
+    <script src="room.js"></script>
+    <style>
+      #help { position: fixed; left: 12px; top: 12px; z-index: 10; color: #c8cce0; font: 13px sans-serif; max-width: 520px; pointer-events: none; }  /* the mouse reaches the tracks behind the text */
+      #credit { margin-top: 8px; color: #ffffff; }
+      #credit a { color: #9ab4ff; pointer-events: auto; }
+    </style>
+  </head>
+  <body>
+    <div id="help">
+      Left to right = dark to bright sound, height = tempo, near the middle = high energy, frame = genre.<br>
+      Desktop: drag the background to look around, walk with W A S D or the arrow keys. VR: turn your head, walk with the thumbstick.<br>
+      Hold a track and put it on line A or B, or into the pocket. Drop = play from the next drop at once.
+      Pull the picture of a line to scroll it (or use the mouse wheel on it), press its lower strip to go to another place. The white knob mixes A and B.
+      Space bar, A or X on a controller, or the button "Hide panel": hide or show the panel, to reach the tracks behind it.
+      Walk through a door, or press its name, to go into the room of a genre.
+      <div id="credit"></div>
+    </div>
+
+    <a-scene background="color: #0b0d17" cursor="rayOrigin: mouse" raycaster="objects: .clickable; far: 30">
+      <a-entity live></a-entity>           <!-- tracks, track lines, pocket: live.js -->
+      <a-entity id="room" room></a-entity> <!-- walls and doors: room.js -->
+      <a-entity id="bench"></a-entity>     <!-- what comes along with the user; live.js fills it -->
+
+      <!-- The user; walk.js moves this entity with everything in it -->
+      <a-entity id="user" walk>
+        <a-entity id="camera" camera position="0 1.6 0" look-controls></a-entity>
+        <a-entity laser-controls="hand: left" raycaster="objects: .clickable; far: 30"></a-entity>
+        <a-entity laser-controls="hand: right" raycaster="objects: .clickable; far: 30"></a-entity>
+      </a-entity>
+    </a-scene>
+  </body>
+</html>

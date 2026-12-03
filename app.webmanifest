@@ -1,0 +1,15 @@
+{
+  "name": "Live mixing in VR",
+  "short_name": "Live mixing",
+  "description": "Mix two tracks with your hands. The place of a track in the room tells how it sounds.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0b0d17",
+  "theme_color": "#0b0d17",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
