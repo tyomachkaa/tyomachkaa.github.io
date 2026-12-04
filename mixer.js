@@ -1,6 +1,6 @@
-// Two track lines and what a DJ does with them: matching the tempo, starting on the beat, scrolling, jumping to a drop.
-// The crossfader only moves by the user's hand.
-// A track is loaded from Jamendo as a whole when it is put on a line, kept in memory, and forgotten when it is taken off.
+// Two decks (here called lines: 0 = A, 1 = B) and what a DJ does with them: matching the tempo, starting on the beat,
+// scrolling, jumping to a drop. The crossfader only moves by the user's hand.
+// A track is loaded from Jamendo as a whole when it is put on a deck, kept in memory, and forgotten when it is taken off.
 // Pitch moves with the tempo, as on a record player.
 
 const MATCH = 0.16;      // tempo is matched if the track has to be changed by at most 16 %
@@ -148,7 +148,7 @@ const Mixer = {
     this.onChange();
   },
 
-  // Button "Play" / "Stop". A stopped line stays where it is.
+  // Button "Play" / "Pause". A paused line stays where it is.
   toggle(index) {
     if (!this.canStart(index)) return;
     const line = this.lines[index];

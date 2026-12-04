@@ -18,6 +18,7 @@ AFRAME.registerComponent('room', {
     this.add('a-circle', { ...disc, rotation: '90 0 0', position: { x: 0, y: ROOM.height, z: 0 }, material: { color: PAINT.ceiling, roughness: 1 } });
 
     this.walls = [];
+    this.scale = [];      // the texts of the scale of brightness
     this.hallDoors = [];  // one for every genre
     this.backDoor = null;
     const night = this.night();
@@ -49,10 +50,10 @@ AFRAME.registerComponent('room', {
       // On the wall behind, the bright end (left) and the dark end (right) meet.
       const word = { '-5': 'dark sound', 0: 'medium sound', 5: 'bright sound' }[side] || 'sound';
       const scale = place === ROOM.back ? '< bright  |  dark >' : `${word} | ${Math.round((side / 11 + 0.5) * 100)} %`;
-      this.add('a-text', {
+      this.scale.push(this.add('a-text', {
         value: scale,
         align: 'center', color: PAINT.sign, width: 4.6, 'wrap-count': 20, position: { x: 0, y: 3.35, z: 0.08 },
-      }, wall);
+      }, wall));
     }
 
     // A round lamp under the ceiling (the light itself is in index.html, because it is also needed in AR)
@@ -89,6 +90,11 @@ AFRAME.registerComponent('room', {
     const paint = new THREE.Color(PAINT.wall);
     if (genre) paint.lerp(new THREE.Color(colorOf(genre)), 0.12);
     this.walls.forEach((wall) => wall.setAttribute('material', { color: `#${paint.getHexString()}`, roughness: 1 }));
+  },
+
+  // The scale of brightness on the walls; the intro (live.js) shows it from its third step on
+  showScale(on) {
+    this.scale.forEach((text) => text.setAttribute('visible', on));
   },
 
   // The open door the user stands in front of, or undefined

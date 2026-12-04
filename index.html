@@ -20,17 +20,17 @@
   </head>
   <body>
     <div id="help">
-      Left to right = dark to bright sound, height = tempo, near the middle = high energy, frame = genre.<br>
+      Left to right = dark to bright sound, height = tempo, near the middle = high energy, frame = genre. Faded = tempo too far from the mix.<br>
       Desktop: drag the background to look around, walk with W A S D or the arrow keys. VR and AR: turn your head, walk, or use the thumbstick.<br>
-      Hold a track and put it on line A or B, or into the pocket. Drop = play from the next drop at once.
-      Pull the picture of a line to scroll it (or use the mouse wheel on it), press its lower strip to go to another place. The white knob mixes A and B.
-      Space bar, A or X on a controller, or the button "Hide panel": hide or show the panel, to reach the tracks behind it.
+      Hold a track and put it on deck A or B of the DJ controller, or into the pocket in its middle. Play / Pause; Drop = play from the next drop at once.
+      Turn the record, pull the picture on the screen or use the mouse wheel on it to move the music; press the lower strip of the screen to jump. The crossfader at the bottom mixes A and B.
+      Space bar, A or X on a controller, or "Hide deck": hide or show the controller, to reach the tracks behind it. "Intro" shows the intro again.
       Walk through a door, or press its name, to go into the room of a genre.
       <div id="credit"></div>
     </div>
 
     <a-scene background="color: #0b0d17" xr-mode-ui="XRMode: xr" cursor="rayOrigin: mouse" raycaster="objects: .clickable; far: 30">
-      <a-entity live></a-entity>           <!-- tracks, track lines, pocket: live.js -->
+      <a-entity live></a-entity>           <!-- tracks, DJ controller, intro: live.js -->
       <a-entity id="room" room hide-on-enter-ar></a-entity> <!-- walls and doors: room.js; not in AR -->
       <a-entity light="type: hemisphere; color: #fff3e0; groundColor: #8a86a0; intensity: 3"></a-entity>
       <a-entity light="type: directional; color: #ffffff; intensity: 1.2" position="1 4 2"></a-entity>
