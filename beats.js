@@ -1,8 +1,9 @@
-// Finds the beats and the drops of a track, in the browser, when it is put on a track line.
+// Finds the beats and the drops of a track, in the browser, when it is put on a deck.
 //   1. Keep only the bass (below 160 Hz) and measure 200 times a second how strong it is.
 //   2. The estimated tempo is only a whole number. Try tempos close to it and take the one at which the bass hits
 //      fall onto the same moment of every beat. That moment is where the beat starts.
 //   3. A drop is a beat after which the bass is much stronger than before it.
+//   4. The music begins at the first beat after the silence at the beginning (if there is any).
 // Assumes one constant tempo, as is usual for music made with a computer.
 
 const FRAMES = 200;      // measurements per second
@@ -11,6 +12,7 @@ const TEMPO_SEARCH = 0.012;  // try tempos up to 1.2 % away from the estimate
 const DROP_BEATS = 16;   // compare this many beats before and after
 const UNSURE = 1.3;      // below this, the beat is not clear
 const DROP_RISE = 0.25;  // the bass has to rise by this share of its usual maximum
+const SOUND = 0.03;      // music = louder than this share of its loud parts (30 dB below them)
 
 async function findBeats(buffer, estimate) {
   // 1. The bass
@@ -71,12 +73,27 @@ async function findBeats(buffer, estimate) {
   const drops = (clear.length > 0 ? clear : peaks.slice(0, 1))
     .map(({ k }) => Math.round((k - bar) / 4) * 4 + bar).sort((a, b) => a - b);
 
+  // 4. Where the music begins: the beat closest to the first moment that is not silent. All sounds count here, not only
+  // the bass, because many tracks begin without it.
+  const samples = buffer.getChannelData(0);
+  const step = Math.floor(buffer.sampleRate / FRAMES);
+  const loudness = [];
+  for (let from = 0; from + step <= samples.length; from += step) {
+    let sum = 0;
+    for (let j = from; j < from + step; j += 4) sum += samples[j] ** 2;  // every 4th sample is enough
+    loudness.push(Math.sqrt((sum * 4) / step));
+  }
+  const loud = [...loudness].sort((a, b) => a - b)[Math.floor(loudness.length * 0.95)] || 1;
+  const sound = Math.max(0, loudness.findIndex((value) => value > loud * SOUND)) / FRAMES;  // seconds
+  const begin = first + Math.max(0, Math.round((sound - first) / beat)) * beat;
+
   return {
     bpm: best.bpm,
+    begin,                                           // the first beat of the music, in seconds
     start: first + bar * beat,                       // the first beat of the first bar, in seconds
     sure: best.score,                                // 1 = no beat found; the higher, the clearer
     drops: [...new Set(drops)].map((k) => first + k * beat),  // seconds
-    level: Array.from(level),                        // for the picture on the track line
+    level: Array.from(level),                        // for the picture on the screen of a deck
     top: Math.max(...level.filter((_, i) => i % 5 === 0)) || 1,
   };
 }

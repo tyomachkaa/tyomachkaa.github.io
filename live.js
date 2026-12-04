@@ -1,7 +1,7 @@
 // A tool for mixing two tracks live (A-Frame). The place of a track tells how it sounds, so it can be chosen without listening:
 //   direction = brightness, height = tempo, distance = energy, frame = genre; faded = tempo too far from what plays now
 // In front of the user, and moving along: a DJ controller (two decks and a mixer) and the names of the rooms.
-// A track is held and put on a deck or into the pocket. The sound is made by mixer.js, the beats are found by beats.js.
+// A track is held and put on a deck. The sound is made by mixer.js, the beats are found by beats.js.
 // On the first visit a short intro brings in the sortings one by one: genre, tempo, brightness, energy, then the decks.
 
 const THREE = AFRAME.THREE;
@@ -26,14 +26,16 @@ const SHOWN = 8;       // seconds of music before and after the playhead on the 
 // The DJ controller: a desk that leans toward the user, with deck A on the left, the mixer in the middle and deck B on the
 // right, as on the controllers DJs know. Things on it are measured from its middle, in metres: x to the right, y up along
 // the desk, z out of it.
-const DESK = { distance: 1.25, height: 1.07, lean: 50, width: 1.28, depth: 0.62 };  // lean: degrees from upright
+const DESK = { distance: 1.3, height: 0.92, lean: 60, width: 1.28, depth: 0.62 };  // lean: degrees from upright
 const DECKS = [{ name: 'A', x: -0.43 }, { name: 'B', x: 0.43 }];
 const SCREEN = { y: 0.14, width: 0.38, tall: 0.12, tilt: 35, strip: 0.18 };  // y: lower edge; strip: part with the whole track
 const JOG = { y: -0.05, radius: 0.12, label: 0.045, turn: 1.8 };  // turn: seconds of music per turn, as on a record player
 const BUTTONS = { y: -0.245, play: -0.13, drop: 0.12 };                // Play bottom left, Drop like a pad bottom right
-const POCKET = [{ x: -0.06, y: 0.085 }, { x: 0.06, y: 0.085 }, { x: -0.06, y: -0.06 }, { x: 0.06, y: -0.06 }];
 const FADER = { y: -0.245, reach: 0.12 };                          // the crossfader moves this far to either side
-const METER = { x: 0.17, y: -0.17, tall: 0.3 };                    // how loud each deck is, beside the pocket
+const METER = { x: 0.17, y: -0.17, tall: 0.3 };                    // how loud each deck is, at the sides of the mixer
+// The effects of each deck in the mixer, A left and B right of the middle: a filter knob and an echo button.
+// reach: the pointer moves this far to turn the knob from the middle to one end.
+const EFFECTS = { x: 0.075, knob: 0.085, radius: 0.032, reach: 0.1, middle: 0.12, echo: -0.045 };  // middle: catches the knob
 
 // The intro. From the step `tempo` on, the height shows the tempo; from `brightness` on, the direction; and so on.
 const STEP = { tempo: 1, brightness: 2, energy: 3, play: 4 };
@@ -42,7 +44,7 @@ const STEPS = [
   '2/5  TEMPO\nHeight = tempo. Watch the tracks move:\nslow ones go down, fast ones go up.\nThe rings show the beats per minute.',
   '3/5  BRIGHTNESS\nDirection = sound. Dark, deep tracks\ngo to the left, bright ones to the right.\nThe genres mix now: the sound counts.',
   '4/5  ENERGY\nDistance = energy. Calm tracks move\nfar away, energetic ones come close.\nNow every track is in its place.',
-  '5/5  MIXING\nHold a track and put it on deck A, press\nPlay. Then put one on deck B and press\nPlay: it starts on the beat, at the same\ntempo. Move the crossfader from A to B.\nFaded tracks are too far in tempo.\nDrop = jump to the drop of a track.',
+  '5/5  MIXING\nHold a track and put it on deck A, press\nPlay. Then put one on deck B and press\nPlay: it starts on the beat, at the same\ntempo. Move the crossfader from A to B.\nFilter and Echo in the middle change the\nsound. Drop = jump to the drop.\nFaded tracks are too far in tempo.',
 ];
 
 // A point around the user: `angle` to the right of straight ahead, `distance` from the middle, `height` above the floor
@@ -78,9 +80,9 @@ AFRAME.registerComponent('live', {
     this.startInside();
     this.genres = data.genres;
     this.room = null;          // the genre whose room is shown; null = the hall with all tracks
-    this.pocket = new Array(POCKET.length).fill(null);
     this.held = null;          // the track in the user's hand
     this.sliding = null;       // the pointer that moves the crossfader
+    this.turning = null;       // the filter knob that is being turned
     this.scrolling = null;     // the deck whose music is being moved by hand
     this.pointedLine = null;   // number of the deck the pointer is on
     this.wheeling = null;      // the deck that is being moved with the mouse wheel
@@ -88,7 +90,7 @@ AFRAME.registerComponent('live', {
     this.open = true;          // is the bench (desk, rooms, buttons) shown?
     this.hovered = null;
     this.note = '';
-    this.copies = [];          // the small cards on the decks and in the pocket
+    this.copies = [];          // the covers on the records of the decks
     this.view = new THREE.Vector3();
     this.spot = new THREE.Vector3();
     this.drawn = 0;
@@ -269,23 +271,23 @@ AFRAME.registerComponent('live', {
   buildBench() {
     // The rooms
     this.roomSigns = [null, ...this.genres].map((genre, index, all) => {
-      const sign = this.addSign(this.bench, around((index - (all.length - 1) / 2) * 0.155, 1.55, 1.36), 0.22, () => this.enter(genre), 0.016);
+      const sign = this.addSign(this.bench, around((index - (all.length - 1) / 2) * 0.15, 1.6, 1.15), 0.22, () => this.enter(genre), 0.016);
       return { genre, sign };
     });
     this.buildDesk();
     this.el.sceneEl.canvas.addEventListener('wheel', (event) => this.wheel(event), { passive: false });
 
     // Left of the desk: about the track the pointer is on. Right of it: buttons.
-    this.info = this.addSign(this.bench, around(-0.68, 1.3, 1.12), 0.42, null, 0.016);
-    const back = this.addSign(this.bench, around(0.68, 1.3, 1.14), 0.38, () => document.querySelector('#user').components.walk.backToMiddle());
+    this.info = this.addSign(this.bench, around(-0.72, 1.3, 0.97), 0.42, null, 0.016);
+    const back = this.addSign(this.bench, around(0.72, 1.3, 0.97), 0.38, () => document.querySelector('#user').components.walk.backToMiddle());
     this.write(back, 'Back to the middle', '#30365f', '#ffffff');
-    const intro = this.addSign(this.bench, around(0.68, 1.3, 1.04), 0.38, () => this.goTo(0));
+    const intro = this.addSign(this.bench, around(0.72, 1.3, 0.87), 0.38, () => this.goTo(0));
     this.write(intro, 'Intro', '#30365f', '#ffffff');
 
     // What stays when the bench is hidden: a button to show it again, the credits and the intro. Hide and show also
     // with the space bar or the A or X button of a VR controller.
     this.stay = this.add(this.el, 'a-entity', {});
-    this.openSign = this.addSign(this.stay, around(0.68, 1.3, 1.24), 0.38, () => this.openBench());
+    this.openSign = this.addSign(this.stay, around(0.72, 1.3, 1.07), 0.38, () => this.openBench());
     window.addEventListener('keydown', (event) => {
       if (event.code !== 'Space') return;
       event.preventDefault();
@@ -294,7 +296,7 @@ AFRAME.registerComponent('live', {
     const user = document.querySelector('#user');
     ['abuttondown', 'xbuttondown'].forEach((name) => user.addEventListener(name, () => this.openBench()));
     // Artist and licence of what plays, also to be read in VR: on the front of the desk
-    this.thanks = this.addSign(this.stay, around(0, 1.05, 0.6), 1, null);
+    this.thanks = this.addSign(this.stay, around(0, 1.05, 0.5), 1, null);
     this.introSign = this.addSign(this.stay, {}, 0.9, null);
     this.nextSign = this.addSign(this.stay, {}, 0.26, () => this.goTo(this.step + 1));
     this.skipSign = this.addSign(this.stay, {}, 0.26, () => this.goTo(STEPS.length));
@@ -345,14 +347,23 @@ AFRAME.registerComponent('live', {
       const x = Math.sign(deck.x) * METER.x;
       this.add(this.desk, 'a-plane', { width: 0.022, height: METER.tall, position: { x, y: METER.y + METER.tall / 2, z: 0.002 }, material: { color: '#05060c', shader: 'flat' } });
       const meter = this.add(this.desk, 'a-plane', { width: 0.014, height: METER.tall, position: { x, y: METER.y, z: 0.003 }, material: { color: '#45d483', shader: 'flat' } });
-      return { canvas, texture, screen, disc, play, drop, meter, label: null };
+
+      // Its effects in the mixer. The filter knob: to the left the highs go, to the right the lows; it catches in the middle.
+      const column = Math.sign(deck.x) * EFFECTS.x;
+      const knob = this.add(this.desk, 'a-entity', { position: { x: column, y: EFFECTS.knob, z: 0.012 } });  // turns
+      const cap = this.add(knob, 'a-cylinder', { radius: EFFECTS.radius, height: 0.024, rotation: '90 0 0', material: { color: '#3a4060' } });
+      this.add(knob, 'a-plane', { width: 0.006, height: EFFECTS.radius, position: { x: 0, y: EFFECTS.radius / 2, z: 0.0125 }, material: { color: '#ffffff', shader: 'flat' } });
+      cap.classList.add('clickable');
+      cap.addEventListener('mousedown', (event) => this.startTurn(index, event.detail.cursorEl));
+      [['LOW', -1], ['HIGH', 1]].forEach(([word, side]) => this.addLabel(this.desk, word, { x: column + side * 0.04, y: EFFECTS.knob + 0.032, z: 0.002 }, '#8f96c0', 0.009, 5, FLAT));
+      this.addLabel(this.desk, `FILTER ${deck.name}`, { x: column, y: EFFECTS.knob - 0.052, z: 0.002 }, '#8f96c0', 0.009, 9, FLAT);
+      const echo = this.addSign(this.desk, { position: { x: column, y: EFFECTS.echo, z: 0.004 } }, 0.11, () => Mixer.toggleEcho(index));
+      return { canvas, texture, screen, disc, play, drop, meter, knob, echo, label: null };
     });
 
-    // The mixer in the middle: the tempo of the mix, the pocket for later, the crossfader
+    // The mixer in the middle: the tempo of the mix, the effects of each deck (built above), the crossfader
     this.add(this.desk, 'a-plane', { width: 0.42, height: DESK.depth - 0.03, position: { x: 0, y: 0, z: 0.001 }, material: { color: '#22273d', shader: 'flat' } });
     this.mixSign = this.addSign(this.desk, { position: { x: 0, y: 0.215, z: 0.004 } }, 0.28, null);
-    this.addLabel(this.desk, 'Pocket', { x: 0, y: 0.133, z: 0.002 }, '#8f96c0', 0.012, 8, FLAT);
-    POCKET.forEach((spot) => this.add(this.desk, 'a-plane', { width: 0.09, height: 0.09, position: { x: spot.x, y: spot.y, z: 0.002 }, material: { color: '#2c3150', shader: 'flat' } }));
     this.add(this.desk, 'a-plane', { width: 2 * FADER.reach + 0.03, height: 0.012, position: { x: 0, y: FADER.y, z: 0.002 }, material: { color: '#05060c', shader: 'flat' } });
     DECKS.forEach((deck) => this.addLabel(this.desk, deck.name, { x: Math.sign(deck.x) * (FADER.reach + 0.045), y: FADER.y - 0.014, z: 0.002 }, '#ffffff', 0.028, 2, FLAT));
     this.knob = this.add(this.desk, 'a-box', { width: 0.03, height: 0.05, depth: 0.02, position: { x: 0, y: FADER.y, z: 0.01 }, material: { color: '#d8dcef' } });
@@ -500,7 +511,7 @@ AFRAME.registerComponent('live', {
   },
 
   openBench() {
-    if (this.held || this.sliding || this.scrolling) return;
+    if (this.held || this.sliding || this.scrolling || this.turning) return;
     this.open = !this.open;
     this.refresh();
   },
@@ -522,7 +533,7 @@ AFRAME.registerComponent('live', {
     room.showScale(this.step >= STEP.brightness);
   },
 
-  // `home` says where the card is: null = in the cloud, { line: 0 or 1 } = on deck A or B, or { pocket: place }
+  // `home` says where the card is: null = in the cloud, { line: 0 or 1 } = on deck A or B
   makeGrabbable(card, track, home) {
     card.classList.add('clickable');
     card.addEventListener('mousedown', (event) => this.grab(card, track, home, event.detail.cursorEl));
@@ -566,38 +577,28 @@ AFRAME.registerComponent('live', {
     this.refresh();
   },
 
-  // Put a track that came from `home` to `target`; null = back into the cloud
+  // Put a track that came from `home` to `target`; null = back into the cloud (taken off its deck)
   put(track, home, target) {
-    if (home && target && home.line === target.line && home.pocket === target.pocket) return;
-    if (target && target.line !== undefined) {
+    if (home && target && home.line === target.line) return;
+    if (target) {
       const line = Mixer.lines[target.line];
       if (Mixer.isPlaying(line) && Mixer.shareOf(target.line) > 0.2) {
-        this.note = `Deck ${DECKS[target.line].name} is playing.\nUse deck ${DECKS[1 - target.line].name} or the pocket.`;
+        this.note = `Deck ${DECKS[target.line].name} is playing.\nUse deck ${DECKS[1 - target.line].name}.`;
         return;
       }
-      if (home && home.line !== undefined) Mixer.clear(home.line);
+      if (home) Mixer.clear(home.line);
       Mixer.load(target.line, track);
-    } else if (target) {
-      if (this.pocket[target.pocket]) {
-        this.note = 'This place in the\npocket is taken.';
-        return;
-      }
-      this.pocket[target.pocket] = track;
-      if (home && home.line !== undefined) Mixer.clear(home.line);
-    } else if (home && home.line !== undefined) {
+    } else if (home) {
       Mixer.clear(home.line);
     }
-    if (home && home.pocket !== undefined) this.pocket[home.pocket] = null;
   },
 
-  // What a pointer with a track is over: { line } (anywhere on a deck), { pocket } or null
+  // What a pointer with a track is over: { line } (anywhere on a deck) or null
   targetOf(pointer) {
     const { x, y } = this.onPlane(pointer, this.desk);
-    if (Math.abs(x) > DESK.width / 2 + 0.05 || Math.abs(y) > DESK.depth / 2 + 0.1) return null;
+    if (Math.abs(y) > DESK.depth / 2 + 0.1) return null;
     const line = DECKS.findIndex((deck) => Math.abs(x - deck.x) < 0.22);
-    if (line >= 0) return { line };
-    const place = POCKET.findIndex((spot) => Math.abs(x - spot.x) < 0.06 && Math.abs(y - spot.y) < 0.075);
-    return place >= 0 ? { pocket: place } : null;
+    return line >= 0 ? { line } : null;
   },
 
   // Where the ray of a pointer meets the flat side of an entity (its z = 0), in the entity's own measures
@@ -606,6 +607,15 @@ AFRAME.registerComponent('live', {
     const ray = pointer.components.raycaster.raycaster.ray.clone().applyMatrix4(entity.object3D.matrixWorld.clone().invert());
     const steps = -ray.origin.z / (ray.direction.z || 1e-6);
     return ray.origin.addScaledVector(ray.direction, steps);
+  },
+
+  // Turning a filter knob: the pointer moves to the side
+  startTurn(index, pointer) {
+    Mixer.wake();
+    if (this.turning) return;
+    this.turning = { index, pointer, x: this.onPlane(pointer, this.desk).x, value: Mixer.lines[index].filtered };
+    this.look(false);
+    pointer.addEventListener('mouseup', () => { this.turning = null; this.look(true); }, { once: true });
   },
 
   // Moving the music of a deck by hand, in one of three ways (`kind`): 'pull' the picture on its screen, 'jump' to a place
@@ -714,7 +724,13 @@ AFRAME.registerComponent('live', {
     }
     if (this.sliding) Mixer.setFader((this.onPlane(this.sliding, this.desk).x / FADER.reach + 1) / 2);  // the knob follows the pointer
     if (this.scrolling) this.moveScroll();
+    if (this.turning) {
+      const { index, pointer, x, value } = this.turning;
+      const wanted = value + (this.onPlane(pointer, this.desk).x - x) / EFFECTS.reach;
+      Mixer.setFilter(index, Math.abs(wanted) < EFFECTS.middle ? 0 : Math.max(-1, Math.min(1, wanted)));  // near the middle: off
+    }
     this.knob.object3D.position.x = (Mixer.fader * 2 - 1) * FADER.reach;
+    this.decks.forEach((deck, index) => { deck.knob.object3D.rotation.z = -Mixer.lines[index].filtered * 0.75 * Math.PI; });
 
     // The records turn with the music; the level meters and the cards of the playing tracks beat with it
     Mixer.lines.forEach((line, index) => {
@@ -750,7 +766,7 @@ AFRAME.registerComponent('live', {
   // and lean around it, and comes only when the user looks or goes away from it; then also to the height of the eyes.
   follow(camera) {
     const place = this.stay.object3D;
-    const busy = this.held || this.sliding || this.scrolling;
+    const busy = this.held || this.sliding || this.scrolling || this.turning;
     camera.getWorldDirection(this.view);
     const wanted = Math.atan2(-this.view.x, -this.view.z);
     const turn = Math.atan2(Math.sin(wanted - place.rotation.y), Math.cos(wanted - place.rotation.y));
@@ -871,23 +887,18 @@ AFRAME.registerComponent('live', {
       track.card.object3D.scale.setScalar(1);
     });
 
-    // The cards on the decks (as the label of the record) and in the pocket; while one of them is in the hand, they stay
+    // The covers on the records of the decks; while one of them is in the hand, they stay as they are
     if (!this.held || !this.held.home) {
       this.copies.forEach((copy) => copy.card.remove());
       this.copies = [];
-      const add = (track, home, spot, size, round) => {
-        const card = this.addCard(this.desk, size, track, { x: spot.x, y: spot.y, z: round ? 0.018 : 0.004 }, round);
-        this.makeGrabbable(card, track, home);
-        this.copies.push({ card, home });
-        return card;
-      };
       Mixer.lines.forEach((line, index) => {
-        this.decks[index].label = line.track ? add(line.track, { line: index }, { x: DECKS[index].x, y: JOG.y }, 2 * JOG.label, true) : null;
-      });
-      this.pocket.forEach((track, place) => {
-        if (!track) return;
-        const card = add(track, { pocket: place }, POCKET[place], 0.08, false);
-        this.addLabel(card, track.title.slice(0, 24), { x: 0, y: -0.075, z: 0.001 }, '#ffffff', 0.009, 12, FLAT);
+        const deck = this.decks[index];
+        deck.label = null;
+        if (!line.track) return;
+        const home = { line: index };
+        deck.label = this.addCard(this.desk, 2 * JOG.label, line.track, { x: DECKS[index].x, y: JOG.y, z: 0.018 }, true);
+        this.makeGrabbable(deck.label, line.track, home);
+        this.copies.push({ card: deck.label, home });
       });
     }
 
@@ -896,6 +907,7 @@ AFRAME.registerComponent('live', {
       const ink = can ? '#ffffff' : '#6a7098';
       this.write(deck.play, Mixer.isPlaying(Mixer.lines[index]) ? 'Pause' : 'Play', can ? '#2e8f55' : '#262a40', ink);
       this.write(deck.drop, 'Drop', can ? '#b8641a' : '#262a40', ink);
+      this.write(deck.echo, 'Echo', Mixer.lines[index].echo ? '#1aa3b8' : '#30365f', '#ffffff');
     });
     this.write(this.mixSign, Mixer.tempo ? `MIX ${Math.round(Mixer.tempo)} BPM` : 'MIX', '#05060c', '#7dffb0');
     this.write(this.openSign, this.open ? 'Hide deck' : 'Show deck', '#30365f', '#ffffff');

@@ -7,12 +7,14 @@ const MATCH = 0.16;      // tempo is matched if the track has to be changed by a
 const RETURN = 1;        // when only one track plays, the tempo goes back to its own by this many BPM per second
 const LEAD = 0.05;       // seconds needed to prepare a start
 const BASS_CUT = -20;    // decibel: for the bass of one line, so that two basses do not clash
+const FILTER = { low: 200, high: 3000, resonance: 4 };  // Hz at the ends of the filter knob; resonance in decibel
+const ECHO = { beats: 0.75, again: 0.5, send: 0.7 };   // echo every 3/4 beat; each repeat half as loud as the one before
 
 const Mixer = {
   context: null,
   fader: 0.5,     // 0 = only line A, 1 = only line B
   tempo: null,    // BPM of the mix
-  lines: [0, 1].map(() => ({ state: 'empty', track: null })),
+  lines: [0, 1].map(() => ({ state: 'empty', track: null, filtered: 0, echo: false })),  // filtered: -1 to 1, see setFilter()
   onChange() {},  // live.js puts its own function here
 
   wake() {
@@ -21,10 +23,19 @@ const Mixer = {
       this.master = new GainNode(this.context, { gain: 0.8 });
       const limiter = new DynamicsCompressorNode(this.context, { threshold: -6, ratio: 12, attack: 0.003, release: 0.1 });
       this.master.connect(limiter).connect(this.context.destination);
-      this.lines.forEach((line) => {
+      // The way of the sound of a line: bass (made weaker when both play) > filter > crossfader > out. After the
+      // crossfader it also goes to the echo, which repeats it more and more quietly.
+      this.lines.forEach((line, index) => {
         line.bass = new BiquadFilterNode(this.context, { type: 'lowshelf', frequency: 180 });
+        line.filter = new BiquadFilterNode(this.context, { type: 'lowpass', frequency: this.context.sampleRate / 2, Q: FILTER.resonance });
         line.gain = new GainNode(this.context, { gain: 0 });
-        line.bass.connect(line.gain).connect(this.master);
+        line.echoSend = new GainNode(this.context, { gain: 0 });
+        line.delay = new DelayNode(this.context, { maxDelayTime: 2 });
+        line.echoBack = new GainNode(this.context, { gain: ECHO.again });
+        line.bass.connect(line.filter).connect(line.gain).connect(this.master);
+        line.gain.connect(line.echoSend).connect(line.delay).connect(this.master);
+        line.delay.connect(line.echoBack).connect(line.delay);
+        this.setFilter(index, line.filtered);
       });
       this.last = this.context.currentTime;
       setInterval(() => this.update(), 25);
@@ -49,9 +60,7 @@ const Mixer = {
       if (line.track !== track || line.state !== 'loading') return;  // something else was put here in the meantime
       line.buffer = buffer;
       line.beats = beats;
-      // Begin 8 bars before the first drop, or at the first bar
-      const before = beats.drops.length ? beats.drops[0] - (8 * 4 * 60) / beats.bpm : 0;
-      line.cue = before >= beats.start ? before : beats.start;
+      line.cue = beats.begin;  // at the first beat of the music
       line.state = 'ready';
     } catch (error) {
       if (line.track === track) line.state = 'failed';
@@ -169,10 +178,12 @@ const Mixer = {
     this.start(index, drops.find((drop) => drop > now) ?? drops[0] ?? line.beats.start, true);
   },
 
-  // The beat that is closest to a place in the track (seconds)
+  // The beat that is closest to a place in the track (seconds). Beat 0 is the first one of the first whole bar, so the
+  // beats before it have numbers below 0.
   onBeat(line, position) {
+    const first = Math.ceil(this.beatAt(line, 0));
     const last = Math.floor(this.beatAt(line, line.buffer.duration)) - 1;
-    return this.placeOf(line, Math.max(0, Math.min(last, Math.round(this.beatAt(line, position)))));
+    return Math.max(0, this.placeOf(line, Math.max(first, Math.min(last, Math.round(this.beatAt(line, position))))));
   },
 
   // Scrolling, in three steps. 1: the user takes hold of a line. It is silent while it is moved.
@@ -200,7 +211,7 @@ const Mixer = {
         // Go up to two beats back or one forward, so that the bars fit and there is no wait
         const beat = Math.round(this.beatAt(line, line.cue));
         const apart = (((this.nextBeat(this.other(index)).beat - beat) % 4) + 4) % 4;
-        line.cue = this.placeOf(line, Math.max(0, beat + (apart > 1 ? apart - 4 : apart)));
+        line.cue = this.onBeat(line, this.placeOf(line, beat + (apart > 1 ? apart - 4 : apart)));
       }
       this.start(index, line.cue);
     }
@@ -209,6 +220,34 @@ const Mixer = {
   },
 
   setFader(value) { this.fader = Math.max(0, Math.min(1, value)); },
+
+  // The filter knob of a line: below 0 the highs go (low pass, at -1 only below 200 Hz is left), above 0 the lows go
+  // (high pass, at 1 only above 3000 Hz is left), 0 = off
+  setFilter(index, value) {
+    const line = this.lines[index];
+    line.filtered = value;
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    const top = this.context.sampleRate / 2;
+    const type = value > 0 ? 'highpass' : 'lowpass';
+    const frequency = value > 0 ? 20 * (FILTER.high / 20) ** value : top * (FILTER.low / top) ** -value;
+    if (line.filter.type === type) {
+      line.filter.frequency.setTargetAtTime(frequency, now, 0.01);
+    } else {  // passing the middle: change at once, so that the other kind does not begin at the old frequency
+      line.filter.type = type;
+      line.filter.frequency.cancelScheduledValues(now);
+      line.filter.frequency.setValueAtTime(frequency, now);
+    }
+  },
+
+  // Echo of a line on or off. Turned off, the repeats that are already there fade out on their own: the "echo out" of DJs.
+  toggleEcho(index) {
+    this.wake();
+    const line = this.lines[index];
+    line.echo = !line.echo;
+    line.echoSend.gain.setTargetAtTime(line.echo ? ECHO.send : 0, this.context.currentTime, 0.01);
+    this.onChange();
+  },
 
   // 40 times a second
   update() {
@@ -220,6 +259,8 @@ const Mixer = {
     const both = this.lines.every((line) => this.isPlaying(line));
     const strong = Math.abs(this.fader - 0.5) > 0.05 ? this.lines[Math.round(this.fader)] : this.lastStarted;
     this.lines.forEach((line, index) => {
+      const bpm = this.tempo || (line.beats ? line.beats.bpm : 120);  // the echo repeats in the tempo of the mix
+      line.delay.delayTime.setTargetAtTime((60 / bpm) * ECHO.beats, now, 0.1);
       const share = this.shareOf(index);
       line.gain.gain.setTargetAtTime(Math.sin((share * Math.PI) / 2), now, 0.015);
       line.bass.gain.setTargetAtTime(both && line !== strong ? BASS_CUT : 0, now, 0.03);
